@@ -1,62 +1,99 @@
+
+import pytest
+
 from games.snake.agents.rewards import SnakeRewards
 
-rewards = SnakeRewards()
 
-# Scenario 1: Snake moves closer to food
-old_state = {
-    "head": (10, 10),
-    "food": (15, 10),
-    "score": 0
-}
-
-new_state = {
-    "head": (11, 10),
-    "food": (15, 10),
-    "score": 0
-}
-
-print("Closer:", rewards.calculate_reward(
-    old_state, new_state, False
-))
+@pytest.fixture
+def rewards():
+    return SnakeRewards()
 
 
-# Scenario 2: Snake moves farther from food
-old_state = {
-    "head": (10, 10),
-    "food": (15, 10),
-    "score": 0
-}
+def test_reward_for_moving_closer_to_food(rewards):
+    old_state = {
+        "head": (10, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
 
-new_state = {
-    "head": (9, 10),
-    "food": (15, 10),
-    "score": 0
-}
+    new_state = {
+        "head": (11, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
 
-print("Farther:", rewards.calculate_reward(
-    old_state, new_state, False
-))
+    reward = rewards.calculate_reward(old_state, new_state, False)
 
-
-# Scenario 3: Snake eats food
-old_state = {
-    "head": (14, 10),
-    "food": (15, 10),
-    "score": 0
-}
-
-new_state = {
-    "head": (15, 10),
-    "food": (20, 20),
-    "score": 10
-}
-
-print("Food:", rewards.calculate_reward(
-    old_state, new_state, False
-))
+    assert reward == rewards.CLOSER_REWARD
 
 
-# Scenario 4: Snake dies
-print("Death:", rewards.calculate_reward(
-    old_state, new_state, True
-))
+def test_penalty_for_moving_farther_from_food(rewards):
+    old_state = {
+        "head": (10, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    new_state = {
+        "head": (9, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    reward = rewards.calculate_reward(old_state, new_state, False)
+
+    assert reward == rewards.FARTHER_PENALTY
+
+
+def test_reward_for_eating_food(rewards):
+    old_state = {
+        "head": (14, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    new_state = {
+        "head": (15, 10),
+        "food": (20, 20),
+        "score": 10,
+    }
+
+    reward = rewards.calculate_reward(old_state, new_state, False)
+
+    assert reward == rewards.FOOD_REWARD
+
+
+def test_penalty_for_dying(rewards):
+    old_state = {
+        "head": (10, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    new_state = {
+        "head": (11, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    reward = rewards.calculate_reward(old_state, new_state, True)
+
+    assert reward == rewards.DEATH_PENALTY
+
+
+def test_no_reward_when_distance_is_unchanged(rewards):
+    old_state = {
+        "head": (10, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    new_state = {
+        "head": (10, 10),
+        "food": (15, 10),
+        "score": 0,
+    }
+
+    reward = rewards.calculate_reward(old_state, new_state, False)
+
+    assert reward == rewards.DEFAULT_REWARD

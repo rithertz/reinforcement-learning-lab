@@ -1,146 +1,277 @@
-from games.snake.game import SnakeGame
+
+import pytest
+
 from games.snake.agents.bfs_agent import BFSAgent
+from games.snake.settings import GRID_WIDTH, GRID_HEIGHT, UP, RIGHT, DOWN, LEFT
 
 
-# Initialize game and agent
-game = SnakeGame()
-agent = BFSAgent()
-
-# Get the current game state
-state = game.get_state()
-
-# Extract positions
-start = state["head"]
-goal = state["food"]
-obstacles = set(state["snake"][1:-1])
+@pytest.fixture
+def agent():
+    return BFSAgent()
 
 
-# 1. Test BFS pathfinding to food
-print("========== FOOD PATHFINDING ==========")
-
-path = agent.find_path(
-    start=start,
-    goal=goal,
-    obstacles=obstacles
-)
-
-print("Snake head:", start)
-print("Food:", goal)
-print("Snake body:", state["snake"])
-print("Food path:", path)
-
-if path and len(path) >= 2:
-    print("First move:", path[1])
-    print("Number of moves:", len(path) - 1)
-else:
-    print("No path to food found.")
+@pytest.fixture
+def sample_state():
+    return {
+        "snake": [(5, 5), (4, 5), (3, 5)],
+        "head": (5, 5),
+        "direction": RIGHT,
+        "food": (8, 5),
+        "score": 0,
+        "game_over": False,
+        "won": False,
+    }
 
 
-# 2. Test action generation
-print("\n========== ACTION GENERATION ==========")
+def test_get_neighbors_returns_valid_adjacent_positions(agent):
+    neighbors = agent.get_neighbors((5, 5))
 
-action = agent.get_action(state)
+    assert neighbors == [
+        (5, 4),
+        (6, 5),
+        (5, 6),
+        (4, 5),
+    ]
 
-print("BFS action:", action)
+
+def test_get_neighbors_respects_grid_boundaries(agent):
+    neighbors = agent.get_neighbors((0, 0))
+
+    assert neighbors == [(1, 0), (0, 1)]
 
 
-# 3. Test pathfinding to tail
-print("\n========== TAIL PATHFINDING ==========")
+def test_find_path_reaches_goal(agent):
+    start = (5, 5)
+    goal = (8, 5)
 
-tail_path = agent.find_tail_path(state)
+    path = agent.find_path(start, goal)
 
-print("Snake head:", state["head"])
-print("Snake tail:", state["snake"][-1])
-print("Tail path:", tail_path)
+    assert path is not None
+    assert path[0] == start
+    assert path[-1] == goal
 
-if tail_path and len(tail_path) >= 2:
-    print("First move towards tail:", tail_path[1])
-    print("Number of moves:", len(tail_path) - 1)
-else:
-    print("No path to tail found.")
+    for current, next_position in zip(path, path[1:]):
+        distance = (
+            abs(current[0] - next_position[0])
+            + abs(current[1] - next_position[1])
+        )
+        assert distance == 1
 
-print("\n========== MOVEMENT SIMULATION ==========")
 
-snake = (
-    (5, 5),
-    (4, 5),
-    (3, 5),
-    (2, 5)
-)
+def test_find_path_avoids_obstacles(agent):
+    start = (5, 5)
+    goal = (7, 5)
+    obstacles = {(6, 5)}
 
-# Test normal movement to the right
-normal_move = agent.simulate_move(
-    snake_body=snake,
-    direction=(1, 0),
-    food_position=(10, 10)
-)
+    path = agent.find_path(start, goal, obstacles)
 
-print("Original body:", snake)
-print("After normal movement:", normal_move)
+    assert path is not None
+    assert path[-1] == goal
+    assert not any(position in obstacles for position in path)
 
-# Test eating
-eating_move = agent.simulate_move(
-    snake_body=snake,
-    direction=(1, 0),
-    food_position=(6, 5)
-)
 
-print("After eating:", eating_move)
+def test_find_path_returns_none_when_goal_is_unreachable(agent):
+    start = (5, 5)
+    goal = (7, 5)
 
-print("\n========== TIME-AWARE BFS ==========")
+    obstacles = {
+        (6, 5),
+        (7, 4),
+        (7, 6),
+        (8, 5),
+    }
 
-time_aware_path = agent.find_time_aware_path(
-    snake_body=tuple(state["snake"]),
-    food_position=state["food"]
-)
+    path = agent.find_path(start, goal, obstacles)
 
-print("Snake head:", state["head"])
-print("Food:", state["food"])
-print("Time-aware path:", time_aware_path)
+    assert path is None
 
-if time_aware_path is not None:
-    print("Number of moves:", len(time_aware_path))
-else:
-    print("No safe path found.")
 
-print("\n========== FLOOD FILL ==========")
+def test_find_tail_path_returns_path_to_tail(agent, sample_state):
+    path = agent.find_tail_path(sample_state)
 
-free_space = agent.calculate_free_space(
-    snake_body=tuple(state["snake"]),
-    position=state["head"]
-)
+    assert path is not None
+    assert path[0] == sample_state["head"]
+    assert path[-1] == sample_state["snake"][-1]
 
-print("Snake length:", len(state["snake"]))
-print("Reachable free cells:", free_space)
 
-print("\n========== MOVE EVALUATION ==========")
-
-evaluations = agent.evaluate_moves(
-    snake_body=tuple(state["snake"]),
-    food_position=state["food"]
-)
-
-for result in evaluations:
-    print(
-        f"Direction: {result['direction']} | "
-        f"Free space: {result['free_space']} | "
-        f"New head: {result['new_head']}"
+def test_simulate_normal_movement(agent):
+    snake = (
+        (5, 5),
+        (4, 5),
+        (3, 5),
+        (2, 5),
     )
 
-print("\n========== SAFE FOOD ACTION ==========")
+    new_body = agent.simulate_move(
+        snake_body=snake,
+        direction=RIGHT,
+        food_position=(10, 10),
+    )
 
-safe_action = agent.get_safe_food_action(state)
+    assert new_body == (
+        (6, 5),
+        (5, 5),
+        (4, 5),
+        (3, 5),
+    )
 
-print("Safe food action:", safe_action)
+    assert len(new_body) == len(snake)
 
-print("\n========== BEST SURVIVAL ACTION ==========")
 
-best_action = agent.get_best_survival_action(state)
+def test_simulate_eating_preserves_snake_length_growth(agent):
+    snake = (
+        (5, 5),
+        (4, 5),
+        (3, 5),
+        (2, 5),
+    )
 
-print("Best survival action:", best_action)
+    new_body = agent.simulate_move(
+        snake_body=snake,
+        direction=RIGHT,
+        food_position=(6, 5),
+    )
 
-print("\n========== COMBINED POLICY ==========")
+    assert new_body == (
+        (6, 5),
+        (5, 5),
+        (4, 5),
+        (3, 5),
+        (2, 5),
+    )
 
-combined_action = agent.get_combined_action(state)
+    assert len(new_body) == len(snake) + 1
 
-print("Combined action:", combined_action)
+
+def test_simulate_move_rejects_wall_collision(agent):
+    snake = (
+        (0, 5),
+        (1, 5),
+        (2, 5),
+    )
+
+    new_body = agent.simulate_move(
+        snake_body=snake,
+        direction=LEFT,
+        food_position=(10, 10),
+    )
+
+    assert new_body is None
+
+
+def test_simulate_move_rejects_body_collision(agent):
+    snake = (
+        (5, 5),
+        (5, 6),
+        (4, 6),
+        (4, 5),
+        (3, 5),
+    )
+
+    new_body = agent.simulate_move(
+        snake_body=snake,
+        direction=LEFT,
+        food_position=(10, 10),
+    )
+
+    assert new_body is None
+
+
+def test_simulate_move_allows_moving_into_vacating_tail(agent):
+    snake = (
+        (5, 5),
+        (5, 6),
+        (4, 6),
+        (4, 5),
+    )
+
+    new_body = agent.simulate_move(
+        snake_body=snake,
+        direction=LEFT,
+        food_position=(10, 10),
+    )
+
+    assert new_body is not None
+    assert new_body[0] == (4, 5)
+
+
+def test_time_aware_path_reaches_food(agent):
+    snake = (
+        (5, 5),
+        (4, 5),
+        (3, 5),
+    )
+
+    food = (7, 5)
+
+    path = agent.find_time_aware_path(
+        snake_body=snake,
+        food_position=food,
+    )
+
+    assert path is not None
+    assert len(path) > 0
+    assert path[-1] == food
+
+
+def test_calculate_free_space(agent):
+    snake = (
+        (5, 5),
+        (4, 5),
+        (3, 5),
+    )
+
+    free_space = agent.calculate_free_space(
+        snake_body=snake,
+        position=snake[0],
+    )
+
+    assert len(snake) < free_space
+    assert free_space <= GRID_WIDTH * GRID_HEIGHT
+
+
+def test_evaluate_moves_returns_legal_moves(agent):
+    snake = (
+        (5, 5),
+        (4, 5),
+        (3, 5),
+    )
+
+    evaluations = agent.evaluate_moves(
+        snake_body=snake,
+        food_position=(10, 10),
+    )
+
+    evaluated_directions = {
+        result["direction"] for result in evaluations
+    }
+
+    assert evaluated_directions == {UP, RIGHT, DOWN}
+
+    for result in evaluations:
+        assert result["free_space"] > 0
+        assert result["new_head"] is not None
+
+
+def test_safe_food_action_moves_towards_food(agent, sample_state):
+    action = agent.get_safe_food_action(sample_state)
+
+    assert action == RIGHT
+
+
+def test_best_survival_action_returns_legal_direction(agent, sample_state):
+    action = agent.get_best_survival_action(sample_state)
+
+    assert action in [UP, RIGHT, DOWN, LEFT]
+
+
+def test_combined_action_returns_legal_direction(agent, sample_state):
+    action = agent.get_combined_action(sample_state)
+
+    assert action in [UP, RIGHT, DOWN, LEFT]
+
+
+def test_get_action_returns_legal_direction(agent, sample_state):
+    action = agent.get_action(sample_state)
+
+    assert action in [UP, RIGHT, DOWN, LEFT]
