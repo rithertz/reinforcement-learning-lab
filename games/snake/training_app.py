@@ -7,6 +7,7 @@ import pygame as pg
 
 from .renderer import SnakeRenderer
 from .agents.trainer import QLearningTrainer
+from .agents.checkpoint import CheckpointManager
 from .settings import (
     WINDOW_WIDTH,
     WINDOW_HEIGHT,
@@ -39,7 +40,7 @@ PANEL_TOP = 30
 
 class SnakeTrainingApplication:
 
-    def __init__(self, episodes=500):
+    def __init__(self, episodes=500, resume_checkpoint=None):
         pg.init()
 
         self.screen = pg.display.set_mode(
@@ -61,24 +62,45 @@ class SnakeTrainingApplication:
 
         # RL trainer.
         self.trainer = QLearningTrainer(max_steps=1000)
-
         self.total_episodes = episodes
-        self.current_episode = 1
-
         self.history = []
 
-        # Unique experiment identifier.
-        self.run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        project_root = Path(__file__).resolve().parents[2]
+        self.checkpoint_directory = project_root / "checkpoints"
+        self.checkpoint_directory.mkdir(parents=True, exist_ok=True)
+
+        if resume_checkpoint is not None:
+            self.checkpoint_manager = CheckpointManager(resume_checkpoint)
+            checkpoint_data = self.checkpoint_manager.load(self.trainer)
+
+            self.history = checkpoint_data["history"]
+            self.current_episode = checkpoint_data["completed_episodes"] + 1
+            self.run_id = checkpoint_data.get("run_id")
+
+            if not self.run_id:
+                checkpoint_name = Path(resume_checkpoint).name
+                self.run_id = checkpoint_name.removeprefix("snake_run_").removesuffix("_checkpoint.json")
+
+            print(
+                f"Resuming {self.run_id} from episode "
+                f"{self.current_episode}"
+            )
+        else:
+            self.run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+            self.current_episode = 1
+            self.checkpoint_manager = CheckpointManager(
+                self.checkpoint_directory
+                / f"snake_run_{self.run_id}_checkpoint.json"
+            )
+            print(f"Starting new experiment: {self.run_id}")
+
         self.run_name = f"snake_run_{self.run_id}"
 
         self.running = True
         self.paused = False
-        self.training_complete = False
+        self.training_complete = self.current_episode > self.total_episodes
 
-        # Speed modes:
-        # 0 = Slow: 5 steps/sec
-        # 1 = Medium: 300 steps/sec
-        # 2 = Fast: maximum throughput
+        # Speed modes: 5 steps/sec, 30 steps/sec, or maximum throughput.
         self.speed_modes = [
             ("SLOW", 5),
             ("MEDIUM", 30),
@@ -92,7 +114,13 @@ class SnakeTrainingApplication:
         self.small_font = pg.font.Font(None, 21)
         self.title_font = pg.font.Font(None, 31)
 
-        self.trainer.start_episode()
+        if self.training_complete:
+            self.paused = True
+            print("This checkpoint has already reached the target episode count.")
+        else:
+            # Resume at a fresh episode boundary. Any Q updates made during
+            # an interrupted episode are retained in the checkpoint.
+            self.trainer.start_episode()
 
     # --------------------------------------------------
     # Events
@@ -135,17 +163,24 @@ class SnakeTrainingApplication:
             "done": result["done"],
         })
 
-        if self.current_episode >= self.total_episodes:
+        completed_episodes = len(self.history)
+
+        # Save every 10 completed episodes.
+        if completed_episodes % 10 == 0:
+            self.save_checkpoint()
+
+        if completed_episodes >= self.total_episodes:
 
             self.training_complete = True
             self.paused = True
 
+            self.save_checkpoint()
             self.save_results()
 
             print("Training completed!")
             return
 
-        self.current_episode += 1
+        self.current_episode = completed_episodes + 1
         self.trainer.start_episode()
 
     def update_training(self):
@@ -586,8 +621,25 @@ class SnakeTrainingApplication:
         pg.display.flip()
 
     # --------------------------------------------------
-    # Saving results
+    # Checkpointing and saving results
     # --------------------------------------------------
+
+    def save_checkpoint(self):
+        """Save the latest recoverable training progress."""
+
+        completed_episodes = len(self.history)
+
+        self.checkpoint_manager.save(
+            trainer=self.trainer,
+            completed_episodes=completed_episodes,
+            history=self.history,
+            run_id=self.run_id,
+        )
+
+        print(
+            f"Checkpoint saved: episode "
+            f"{completed_episodes}/{self.total_episodes}"
+        )
 
     def save_results(self):
 
@@ -648,57 +700,87 @@ class SnakeTrainingApplication:
 
     def run(self):
 
-        while self.running:
+        try:
+            while self.running:
 
-            frame_time = (
-                self.clock.tick(RENDER_FPS) / 1000.0
-            )
+                frame_time = (
+                    self.clock.tick(RENDER_FPS) / 1000.0
+                )
 
-            self.handle_events()
+                self.handle_events()
 
-            if not self.paused:
+                if not self.paused:
 
-                speed_name, steps_per_second = self.speed_modes[
-                    self.speed_mode_index
-                ]
+                    speed_name, steps_per_second = self.speed_modes[
+                        self.speed_mode_index
+                    ]
 
-                if steps_per_second is None:
+                    if steps_per_second is None:
 
-                    # FAST: maximum training throughput.
-                    for _ in range(100):
+                        # FAST: maximum training throughput.
+                        for _ in range(100):
+                            self.update_training()
 
-                        self.update_training()
+                            if self.paused:
+                                break
 
-                        if self.paused:
-                            break
+                    else:
 
-                else:
+                        # SLOW and MEDIUM: time-based simulation.
+                        self.accumulator += (
+                            frame_time * steps_per_second
+                        )
 
-                    # SLOW and MEDIUM: time-based simulation.
-                    self.accumulator += (
-                        frame_time * steps_per_second
-                    )
+                        steps_to_run = int(self.accumulator)
+                        self.accumulator -= steps_to_run
 
-                    steps_to_run = int(self.accumulator)
+                        for _ in range(steps_to_run):
+                            self.update_training()
 
-                    self.accumulator -= steps_to_run
+                            if self.paused:
+                                break
 
-                    for _ in range(steps_to_run):
+                self.render()
 
-                        self.update_training()
+        finally:
+            # Keep the latest Q-table and completed-episode history on exit.
+            # An interrupted episode's Q updates are preserved, but that
+            # episode is restarted when the checkpoint is resumed.
+            if not self.training_complete:
+                self.save_checkpoint()
 
-                        if self.paused:
-                            break
-
-            self.render()
-
-        pg.quit()
+            pg.quit()
 
 
 def main():
 
+    project_root = Path(__file__).resolve().parents[2]
+    checkpoint_directory = project_root / "checkpoints"
+
+    checkpoints = sorted(
+        checkpoint_directory.glob("snake_run_*_checkpoint.json"),
+        key=lambda path: path.stat().st_mtime,
+        reverse=True,
+    ) if checkpoint_directory.exists() else []
+
+    resume_checkpoint = None
+
+    if checkpoints:
+        print("\nExisting training checkpoints:")
+
+        for index, checkpoint in enumerate(checkpoints, start=1):
+            print(f"{index}. {checkpoint.name}")
+
+        choice = input(
+            "\nResume the latest checkpoint? (y/n): "
+        ).strip().lower()
+
+        if choice == "y":
+            resume_checkpoint = checkpoints[0]
+
     application = SnakeTrainingApplication(
-        episodes=500
+        episodes=500,
+        resume_checkpoint=resume_checkpoint,
     )
 
     application.run()
