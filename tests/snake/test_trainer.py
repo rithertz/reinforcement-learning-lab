@@ -111,3 +111,46 @@ def test_episode_respects_max_steps():
 
     assert result["steps"] == 3
     assert result["done"] is False
+
+
+def test_start_episode_initializes_training():
+    env = DummyEnvironment(done_after=5)
+    trainer = QLearningTrainer(env=env)
+
+    state = trainer.start_episode()
+
+    assert state == env.observation
+    assert trainer.episode_active is True
+    assert trainer.steps == 0
+    assert trainer.total_reward == 0
+
+
+def test_train_step_performs_one_step():
+    env = DummyEnvironment(done_after=5, reward=2)
+    trainer = QLearningTrainer(env=env)
+
+    trainer.start_episode()
+    result = trainer.train_step()
+
+    assert result["steps"] == 1
+    assert result["reward"] == 2
+    assert result["total_reward"] == 2
+    assert result["episode_complete"] is False
+    assert trainer.episode_active is True
+
+
+def test_train_step_respects_max_steps():
+    env = DummyEnvironment(done_after=None)
+    trainer = QLearningTrainer(env=env, max_steps=3)
+
+    trainer.start_episode()
+
+    trainer.train_step()
+    trainer.train_step()
+    result = trainer.train_step()
+
+    assert result["steps"] == 3
+    assert result["done"] is False
+    assert result["truncated"] is True
+    assert result["episode_complete"] is True
+    assert trainer.episode_active is False

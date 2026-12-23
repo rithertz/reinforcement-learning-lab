@@ -4,7 +4,6 @@ from .q_learning import QLearning
 
 
 class QLearningTrainer:
-
     def __init__(
         self,
         env=None,
@@ -12,9 +11,8 @@ class QLearningTrainer:
         epsilon=1.0,
         epsilon_min=0.01,
         epsilon_decay=0.995,
-        max_steps=5000
+        max_steps=5000,
     ):
-
         self.env = env if env is not None else SnakeEnvironment()
         self.agent = agent if agent is not None else QLearning()
 
@@ -23,61 +21,88 @@ class QLearningTrainer:
         self.epsilon_decay = epsilon_decay
         self.max_steps = max_steps
 
-    def train_episode(self):
+        # Current episode information
+        self.current_state = None
+        self.total_reward = 0
+        self.steps = 0
+        self.episode_active = False
 
-        state = self.env.reset()
+    def start_episode(self):
+        """Initialize a new training episode."""
+        if self.episode_active:
+            raise RuntimeError("An episode is already running.")
 
-        total_reward = 0
-        steps = 0
+        self.current_state = self.env.reset()
+        self.total_reward = 0
+        self.steps = 0
+        self.episode_active = True
 
-        for _ in range(self.max_steps):
+        return self.current_state
 
-            # Choose an action
-            action = self.agent.choose_action(
-                state, self.epsilon
-            )
+    def train_step(self):
+        """Perform exactly one environment step and Q-learning update."""
+        if not self.episode_active:
+            raise RuntimeError("No active episode. Call start_episode() first.")
 
-            # Execute the action
-            next_state, reward, done = self.env.step(action)
+        state = self.current_state
 
-            # Get current and future Q-values
-            q_values = self.agent.get_q_values(state)
-            current_q = q_values[action]
+        action = self.agent.choose_action(state, self.epsilon)
 
-            if done:
-                max_future_q = 0
-            else:
-                max_future_q = max(
-                    self.agent.get_q_values(next_state)
-                )
+        next_state, reward, done = self.env.step(action)
 
-            # Update the selected action's Q-value
-            new_q = self.agent.update(
-                current_q,
-                reward,
-                max_future_q,
-                done
-            )
+        q_values = self.agent.get_q_values(state)
+        current_q = q_values[action]
 
-            q_values[action] = new_q
+        if done:
+            max_future_q = 0
+        else:
+            max_future_q = max(self.agent.get_q_values(next_state))
 
-            state = next_state
-            total_reward += reward
-            steps += 1
-
-            if done:
-                break
-
-        # Reduce exploration after each episode
-        self.epsilon = max(
-            self.epsilon_min,
-            self.epsilon * self.epsilon_decay
+        new_q = self.agent.update(
+            current_q,
+            reward,
+            max_future_q,
+            done,
         )
 
+        q_values[action] = new_q
+
+        self.current_state = next_state
+        self.total_reward += reward
+        self.steps += 1
+
+        truncated = self.steps >= self.max_steps and not done
+        episode_complete = done or truncated
+
+        if episode_complete:
+            self.episode_active = False
+            self.epsilon = max(
+                self.epsilon_min,
+                self.epsilon * self.epsilon_decay,
+            )
+
         return {
-            "reward": total_reward,
+            "reward": reward,
+            "total_reward": self.total_reward,
             "score": self.env.game.score,
-            "steps": steps,
+            "steps": self.steps,
             "epsilon": self.epsilon,
-            "done": self.env.game.game_over
+            "done": done,
+            "truncated": truncated,
+            "episode_complete": episode_complete,
+        }
+
+    def train_episode(self):
+        """Train one complete episode using the incremental interface."""
+        self.start_episode()
+
+        while self.episode_active:
+            result = self.train_step()
+
+        return {
+            "reward": result["total_reward"],
+            "score": result["score"],
+            "steps": result["steps"],
+            "epsilon": result["epsilon"],
+            "done": result["done"],
         }

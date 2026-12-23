@@ -1,5 +1,6 @@
 import random
-
+import json
+from pathlib import Path
 class QLearning:
     def __init__(
         self,
@@ -44,3 +45,41 @@ class QLearning:
             return random.randint(0, 2)
 
         return q_values.index(max(q_values))
+
+    def save(self, file_path):
+        file_path = Path(file_path)
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+
+        model_data = {
+            "learning_rate": self.learning_rate,
+            "discount_factor": self.discount_factor,
+            "q_table": [
+                {
+                    "state": list(state),
+                    "values": values
+                }
+                for state, values in self.q_table.items()
+            ]
+        }
+
+        with file_path.open("w", encoding="utf-8") as file:
+            json.dump(model_data, file, indent=4)
+
+        print(f"Q-table saved to: {file_path}")
+
+
+    def load(self, file_path):
+        file_path = Path(file_path)
+
+        with file_path.open("r", encoding="utf-8") as file:
+            model_data = json.load(file)
+
+        self.learning_rate = model_data["learning_rate"]
+        self.discount_factor = model_data["discount_factor"]
+
+        self.q_table = {
+            tuple(entry["state"]): entry["values"]
+            for entry in model_data["q_table"]
+        }
+
+        print(f"Q-table loaded from: {file_path}")
