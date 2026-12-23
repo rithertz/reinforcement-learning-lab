@@ -2,9 +2,12 @@
 import csv
 from datetime import datetime
 from pathlib import Path
+import json
+import time
 
+from .agents.metrics import calculate_training_metrics
 import pygame as pg
-
+from .agents.config import SnakeTrainingConfig
 from .renderer import SnakeRenderer
 from .agents.trainer import QLearningTrainer
 from .agents.checkpoint import CheckpointManager
@@ -60,10 +63,22 @@ class SnakeTrainingApplication:
 
         self.renderer = SnakeRenderer(self.game_surface)
 
-        # RL trainer.
-        self.trainer = QLearningTrainer(max_steps=1000)
-        self.total_episodes = episodes
+
+        # Centralized training configuration.
+        self.config = SnakeTrainingConfig(
+            episodes=episodes,
+        )
+
+        self.config.validate()
+
+        # RL trainer uses the centralized configuration.
+        self.trainer = QLearningTrainer(
+            config=self.config,
+        )
+
+        self.total_episodes = self.config.episodes
         self.history = []
+        self.training_start_time = time.time()
 
         project_root = Path(__file__).resolve().parents[2]
         self.checkpoint_directory = project_root / "checkpoints"
@@ -72,6 +87,9 @@ class SnakeTrainingApplication:
         if resume_checkpoint is not None:
             self.checkpoint_manager = CheckpointManager(resume_checkpoint)
             checkpoint_data = self.checkpoint_manager.load(self.trainer)
+
+            self.config = self.trainer.config
+            self.total_episodes = self.config.episodes
 
             self.history = checkpoint_data["history"]
             self.current_episode = checkpoint_data["completed_episodes"] + 1
@@ -641,20 +659,21 @@ class SnakeTrainingApplication:
             f"{completed_episodes}/{self.total_episodes}"
         )
 
+    
     def save_results(self):
-
         project_root = Path(__file__).resolve().parents[2]
 
         log_directory = project_root / "logs"
         model_directory = project_root / "models"
+        results_directory = project_root / "results"
 
         log_directory.mkdir(parents=True, exist_ok=True)
         model_directory.mkdir(parents=True, exist_ok=True)
+        results_directory.mkdir(parents=True, exist_ok=True)
 
-        log_file = (
-            log_directory / f"{self.run_name}.csv"
-        )
+        log_file = log_directory / f"{self.run_name}.csv"
 
+        # Save episode-by-episode history.
         with log_file.open(
             "w",
             newline="",
@@ -675,24 +694,60 @@ class SnakeTrainingApplication:
 
             writer.writeheader()
 
-            for episode, result in enumerate(
-                self.history,
-                start=1,
-            ):
-
+            for episode, result in enumerate(self.history, start=1):
                 writer.writerow({
                     "episode": episode,
                     **result,
                 })
 
-        model_path = (
-            model_directory / f"{self.run_name}.json"
-        )
-
+        # Save the trained Q-table.
+        model_path = model_directory / f"{self.run_name}.json"
         self.trainer.agent.save(model_path)
 
-        print(f"Training history saved to: {log_file}")
-        print(f"Q-table saved to: {model_path}")
+        # Calculate experiment metrics.
+        duration = time.time() - self.training_start_time
+
+        metrics = calculate_training_metrics(
+            self.history,
+            training_duration=duration,
+        )
+
+        metrics["unique_states"] = len(self.trainer.agent.q_table)
+
+        # Save experiment summary.
+        summary_path = results_directory / f"{self.run_name}_summary.json"
+
+        summary_data = {
+            "run_id": self.run_id,
+            "configuration": {
+                "episodes": self.config.episodes,
+                "max_steps": self.config.max_steps,
+                "learning_rate": self.config.learning_rate,
+                "discount_factor": self.config.discount_factor,
+                "epsilon": self.config.epsilon,
+                "epsilon_min": self.config.epsilon_min,
+                "epsilon_decay": self.config.epsilon_decay,
+                "seed": self.config.seed,
+            },
+            "metrics": metrics,
+        }
+
+        with summary_path.open("w", encoding="utf-8") as file:
+            json.dump(summary_data, file, indent=4)
+
+        # Print final summary.
+        print("\n" + "=" * 55)
+        print("TRAINING EXPERIMENT SUMMARY")
+        print("=" * 55)
+
+        for key, value in metrics.items():
+            print(f"{key.replace('_', ' ').title():30s}: {value}")
+
+        print("=" * 55)
+        print(f"Training history: {log_file}")
+        print(f"Q-table:          {model_path}")
+        print(f"Experiment summary: {summary_path}")
+
 
     # --------------------------------------------------
     # Main application loop

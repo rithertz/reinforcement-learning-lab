@@ -1,12 +1,11 @@
-
+import pytest
 from games.snake.agents.trainer import QLearningTrainer
-
+from games.snake.agents.config import SnakeTrainingConfig
 
 class DummyGame:
     def __init__(self):
         self.score = 0
         self.game_over = False
-
 
 class DummyEnvironment:
     def __init__(self, done_after=1, reward=1):
@@ -154,3 +153,61 @@ def test_train_step_respects_max_steps():
     assert result["truncated"] is True
     assert result["episode_complete"] is True
     assert trainer.episode_active is False
+
+
+def test_trainer_accepts_custom_configuration():
+    config = SnakeTrainingConfig(
+        episodes=200,
+        max_steps=800,
+        learning_rate=0.2,
+        discount_factor=0.95,
+        epsilon=0.8,
+        epsilon_min=0.05,
+        epsilon_decay=0.99,
+    )
+
+    trainer = QLearningTrainer(config=config)
+
+    assert trainer.max_steps == 800
+    assert trainer.agent.learning_rate == 0.2
+    assert trainer.agent.discount_factor == 0.95
+    assert trainer.epsilon == 0.8
+    assert trainer.epsilon_min == 0.05
+    assert trainer.epsilon_decay == 0.99
+
+
+def test_trainer_uses_default_configuration():
+    trainer = QLearningTrainer()
+
+    assert trainer.max_steps == 1000
+    assert trainer.agent.learning_rate == 0.1
+    assert trainer.agent.discount_factor == 0.9
+    assert trainer.epsilon == 1.0
+
+
+def test_trainer_rejects_invalid_configuration():
+    config = SnakeTrainingConfig(learning_rate=1.5)
+
+    with pytest.raises(ValueError):
+        QLearningTrainer(config=config)
+
+def test_same_seed_produces_same_initial_random_actions():
+    config1 = SnakeTrainingConfig(seed=42)
+    trainer1 = QLearningTrainer(config=config1)
+
+    state = [0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0]
+
+    actions1 = [
+        trainer1.agent.choose_action(state, 1.0)
+        for _ in range(10)
+    ]
+
+    config2 = SnakeTrainingConfig(seed=42)
+    trainer2 = QLearningTrainer(config=config2)
+
+    actions2 = [
+        trainer2.agent.choose_action(state, 1.0)
+        for _ in range(10)
+    ]
+
+    assert actions1 == actions2

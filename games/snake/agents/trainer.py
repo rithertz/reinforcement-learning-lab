@@ -1,27 +1,74 @@
-
+import random
 from .environment import SnakeEnvironment
 from .q_learning import QLearning
-
+from .config import SnakeTrainingConfig
 
 class QLearningTrainer:
     def __init__(
         self,
         env=None,
         agent=None,
-        epsilon=1.0,
-        epsilon_min=0.01,
-        epsilon_decay=0.995,
-        max_steps=5000,
+        epsilon=None,
+        epsilon_min=None,
+        epsilon_decay=None,
+        max_steps=None,
+        config=None,
     ):
+        self.config = (
+            config if config is not None
+            else SnakeTrainingConfig()
+        )
+        self.config.validate()
+        
+        # Set the random seed for reproducible experiments.
+        if self.config.seed is not None:
+            random.seed(self.config.seed)
+
         self.env = env if env is not None else SnakeEnvironment()
-        self.agent = agent if agent is not None else QLearning()
 
-        self.epsilon = epsilon
-        self.epsilon_min = epsilon_min
-        self.epsilon_decay = epsilon_decay
-        self.max_steps = max_steps
+        if agent is None:
+            self.agent = QLearning(
+                learning_rate=self.config.learning_rate,
+                discount_factor=self.config.discount_factor,
+            )
+        else:
+            self.agent = agent
 
-        # Current episode information
+        # Use explicitly supplied values when present.
+        # Otherwise, use the configuration defaults.
+        self.epsilon = (
+            self.config.epsilon if epsilon is None else epsilon
+        )
+        self.epsilon_min = (
+            self.config.epsilon_min
+            if epsilon_min is None else epsilon_min
+        )
+        self.epsilon_decay = (
+            self.config.epsilon_decay
+            if epsilon_decay is None else epsilon_decay
+        )
+        self.max_steps = (
+            self.config.max_steps
+            if max_steps is None else max_steps
+        )
+
+        # Validate effective trainer parameters.
+        if not 0 <= self.epsilon <= 1:
+            raise ValueError("epsilon must be between 0 and 1")
+
+        if not 0 <= self.epsilon_min <= 1:
+            raise ValueError("epsilon_min must be between 0 and 1")
+
+        if self.epsilon_min > self.epsilon:
+            raise ValueError("epsilon_min cannot exceed epsilon")
+
+        if not 0 < self.epsilon_decay <= 1:
+            raise ValueError("epsilon_decay must be between 0 and 1")
+
+        if self.max_steps <= 0:
+            raise ValueError("max_steps must be positive")
+
+        # Current episode information.
         self.current_state = None
         self.total_reward = 0
         self.steps = 0
@@ -42,10 +89,11 @@ class QLearningTrainer:
     def train_step(self):
         """Perform exactly one environment step and Q-learning update."""
         if not self.episode_active:
-            raise RuntimeError("No active episode. Call start_episode() first.")
+            raise RuntimeError(
+                "No active episode. Call start_episode() first."
+            )
 
         state = self.current_state
-
         action = self.agent.choose_action(state, self.epsilon)
 
         next_state, reward, done = self.env.step(action)
@@ -56,7 +104,9 @@ class QLearningTrainer:
         if done:
             max_future_q = 0
         else:
-            max_future_q = max(self.agent.get_q_values(next_state))
+            max_future_q = max(
+                self.agent.get_q_values(next_state)
+            )
 
         new_q = self.agent.update(
             current_q,
