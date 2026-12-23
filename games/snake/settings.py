@@ -1,0 +1,34 @@
+
+# games/snake/settings.py
+
+# Grid configuration
+GRID_WIDTH = 40
+GRID_HEIGHT = 30
+CELL_SIZE = 20
+
+# Window dimensions
+WINDOW_WIDTH = GRID_WIDTH * CELL_SIZE
+WINDOW_HEIGHT = GRID_HEIGHT * CELL_SIZE
+
+# Game configuration
+RENDER_FPS = 60
+SIMULATION_HZ = 200
+SIMULATION_DT = 1.0 / SIMULATION_HZ
+INITIAL_SNAKE_LENGTH = 3
+
+# Colors (RGB)
+BACKGROUND_COLOR = (20, 20, 25)
+SNAKE_COLOR = (50, 220, 100)
+SNAKE_HEAD_COLOR = (100, 255, 140)
+FOOD_COLOR = (240, 70, 70)
+GRID_COLOR = (35, 35, 42)
+TEXT_COLOR = (240, 240, 240)
+
+# Directions (x, y)
+UP = (0, -1)
+RIGHT = (1, 0)
+DOWN = (0, 1)
+LEFT = (-1, 0)
+
+# Direction ordering
+DIRECTIONS = [UP, RIGHT, DOWN, LEFT]
